@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Logística — Planejamento de Romaneios</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{
+  --bg:#0b0e17; --panel:#111726; --panel2:#171f33; --border:#232b42;
+  --txt:#e8ecf5; --txt2:#8f9ac0; --accent:#4f8cff; --green:#2fd08a;
+  --amber:#f5b942; --red:#f5615c;
+}
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+html, body{ max-width:100%; overflow-x:hidden; }
+
+header{
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
+  padding:18px 28px; border-bottom:1px solid var(--border);
+}
+header h1{ margin:0; font-size:19px; }
+header .sub{ color:var(--txt2); font-size:12px; margin-top:2px; }
+.right-controls{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.btn{
+  background:var(--panel2); border:1px solid var(--border); color:var(--txt);
+  border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer;
+}
+.btn:hover{ border-color:var(--accent); }
+.btn-primary{ background:var(--accent); border-color:var(--accent); color:#fff; }
+.badge-readonly{ background:rgba(143,154,192,.15); color:var(--txt2); padding:3px 9px; border-radius:20px; font-size:11px; margin-left:8px; }
+.badge-edit{ background:rgba(47,208,138,.15); color:var(--green); padding:3px 9px; border-radius:20px; font-size:11px; margin-left:8px; }
+.status{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--txt2); }
+.dot{ width:9px; height:9px; border-radius:50%; background:var(--green); }
+.dot.err{ background:var(--red); }
+
+nav.tabs{ display:flex; gap:8px; padding:14px 28px 0; border-bottom:1px solid var(--border); }
+nav.tabs button{
+  background:transparent; border:none; color:var(--txt2); padding:10px 16px; font-size:13px;
+  cursor:pointer; border-bottom:2px solid transparent; font-weight:600;
+}
+nav.tabs button.active{ color:var(--txt); border-bottom-color:var(--accent); }
+
+main{ padding:24px 28px 60px; max-width:1500px; margin:0 auto; }
+.view{ display:none; }
+.view.active{ display:block; }
+
+.kpis{ display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; margin-bottom:20px; }
+.kpi{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px 18px; }
+.kpi .label{ color:var(--txt2); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+.kpi .value{ font-size:22px; font-weight:700; margin-top:6px; }
+.kpi .value.warn{ color:var(--amber); }
+.kpi .value.pos{ color:var(--green); }
+
+.filters{ display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:16px; }
+.filters select, .filters input{
+  background:var(--panel2); border:1px solid var(--border); color:var(--txt);
+  border-radius:8px; padding:8px 10px; font-size:13px; min-width:160px;
+}
+.filters .filter-label{ color:var(--txt2); font-size:11px; text-transform:uppercase; letter-spacing:.03em; margin-right:-6px; }
+
+.panel{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.panel h2{ margin:0 0 14px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--txt2); }
+
+.table-scroll{ max-height:600px; overflow:auto; }
+table{ width:100%; border-collapse:collapse; font-size:13px; }
+th,td{ padding:9px 10px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
+th{ color:var(--txt2); font-weight:600; font-size:11px; text-transform:uppercase; position:sticky; top:0; background:var(--panel); }
+tr:hover td{ background:var(--panel2); cursor:pointer; }
+td.empty{ color:var(--txt2); text-align:center; padding:24px; cursor:default; }
+td.wrap{ white-space:normal; max-width:220px; }
+tr.sem-caminhao td{ background:rgba(245,97,92,.10); }
+tr.sem-caminhao:hover td{ background:rgba(245,97,92,.18); }
+
+.badge{ display:inline-block; padding:3px 9px; border-radius:20px; font-size:11px; font-weight:600; }
+.badge.ok{ background:rgba(47,208,138,.15); color:var(--green); }
+.badge.warn{ background:rgba(245,185,66,.15); color:var(--amber); }
+.badge.pending{ background:rgba(79,140,255,.15); color:var(--accent); }
+.badge.default{ background:rgba(143,154,192,.15); color:var(--txt2); }
+
+.overlay{
+  display:none; position:fixed; inset:0; background:rgba(5,8,15,.65);
+  align-items:center; justify-content:center; z-index:50; padding:20px;
+}
+.overlay.open{ display:flex; }
+.modal{
+  background:var(--panel); border:1px solid var(--border); border-radius:14px;
+  width:92vw; max-width:640px; max-height:90vh; overflow:auto; padding:26px 32px;
+  display:flex; flex-direction:column;
+}
+.modal h3{ margin:0 0 4px; font-size:17px; }
+.modal .modal-sub{ color:var(--txt2); font-size:13px; margin-bottom:18px; }
+.field-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px 20px; }
+.field-row.full{ grid-column:1 / -1; }
+.field-row label{ display:block; font-size:12px; color:var(--txt2); text-transform:uppercase; letter-spacing:.03em; margin-bottom:6px; }
+.field-row input, .field-row select{
+  width:100%; background:var(--panel2); border:1px solid var(--border);
+  color:var(--txt); border-radius:8px; padding:9px 10px; font-size:14px; font-family:inherit;
+}
+.field-row .readonly-val{ color:var(--txt2); font-size:13px; padding:9px 0; }
+.modal-actions{ display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+
+#toastBox{ position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:60; }
+.toast{
+  background:var(--panel2); border:1px solid var(--border); border-left:4px solid var(--accent);
+  color:var(--txt); padding:11px 16px; border-radius:8px; font-size:13px; max-width:340px;
+}
+.toast.ok{ border-left-color:var(--green); }
+.toast.err{ border-left-color:var(--red); }
+
+.romaneio-header{ text-align:center; margin-bottom:18px; }
+.romaneio-header h2{ margin:0 0 4px; font-size:18px; color:var(--txt); }
+.romaneio-header .sub{ color:var(--txt2); font-size:13px; }
+.romaneio-totais{ display:flex; gap:24px; margin:14px 0; font-size:13px; color:var(--txt2); }
+.romaneio-totais strong{ color:var(--txt); }
+
+@media print{
+  header, nav.tabs, .filters, .panel h2, .no-print{ display:none !important; }
+  body{ background:#fff; color:#000; }
+  .panel{ border:none; background:#fff; padding:0; }
+  main{ padding:0; }
+  table{ font-size:12px; }
+  th{ background:#fff !important; color:#000 !important; border-bottom:2px solid #000; }
+  td{ color:#000; border-color:#ccc; }
+  .romaneio-header h2, .romaneio-header .sub, .romaneio-totais, .romaneio-totais strong{ color:#000; }
+}
+
+@media (max-width:640px){
+  header{ padding:14px 16px; }
+  nav.tabs{ padding:14px 16px 0; overflow-x:auto; }
+  main{ padding:14px 12px 40px; }
+  .kpis{ grid-template-columns:repeat(2, 1fr); gap:10px; }
+  .right-controls .btn{ flex:1 1 auto; text-align:center; }
+}
+</style>
+</head>
+<body>
+
+<header class="no-print">
+<div>
+<h1>Logística — Planejamento de Romaneios <span class="badge-readonly" id="modeBadge">SOMENTE LEITURA</span></h1>
+<div class="sub" id="sourceLabel">carregando…</div>
+</div>
+<div class="right-controls">
+<a href="https://docs.google.com/spreadsheets/d/1QPx8neh-ZnkTYJGhxsfb-YSIzQgp7htRA6KMfZCYvDI/edit" target="_blank" rel="noopener" id="manageAccessBtn" class="btn" style="text-decoration:none; display:none;">Gerenciar acessos</a>
+<button class="btn" id="authBtn" onclick="handleAuthClick()">Entrar para editar</button>
+<div class="status"><span class="dot" id="statusDot"></span><span id="statusText">conectando…</span></div>
+</div>
+</header>
+
+<nav class="tabs no-print">
+<button class="tab-btn active" data-view="viewPlanejamento" onclick="switchView('viewPlanejamento')">Planejamento</button>
+<button class="tab-btn" data-view="viewRomaneio" onclick="switchView('viewRomaneio')">Romaneio</button>
+</nav>
+
+<main>
+
+<div class="view active" id="viewPlanejamento">
+<div class="kpis" id="kpis"></div>
+
+<div class="panel no-print">
+<h2>Filtros</h2>
+<div class="filters">
+<select id="fCaminhao" onchange="renderPlanejamento()"><option value="">Caminhão: todos</option></select>
+<select id="fDiaSemana" onchange="renderPlanejamento()"><option value="">Dia da Semana: todos</option></select>
+<select id="fStatusEntrega" onchange="renderPlanejamento()"><option value="">Status Entrega: todos</option></select>
+<select id="fSemCaminhao" onchange="renderPlanejamento()">
+<option value="">Mostrar: todos</option>
+<option value="sem">Só sem caminhão</option>
+</select>
+</div>
+</div>
+
+<div class="panel">
+<h2>Pedidos (clique numa linha para atribuir caminhão/dia/sequência)</h2>
+<div class="table-scroll">
+<table id="tblPedidos">
+<thead>
+<tr>
+<th>Pedido</th><th>Cliente</th><th>Nome</th><th>Cidade</th><th>UF</th><th>Região</th>
+<th>Peso (kgs)</th><th>Vr Pedido</th><th>Prev Saída</th><th>Situação Produção</th>
+<th>Caminhão</th><th>Dia</th><th>Seq.</th><th>Status Entrega</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</div>
+
+<div class="view" id="viewRomaneio">
+<div class="panel no-print">
+<h2>Gerar Romaneio</h2>
+<div class="filters">
+<select id="rCaminhao" onchange="renderRomaneio()"><option value="">Selecione o caminhão…</option></select>
+<select id="rDiaSemana" onchange="renderRomaneio()"><option value="">Selecione o dia…</option></select>
+<button class="btn btn-primary" onclick="window.print()">🖨️ Imprimir Romaneio</button>
+</div>
+</div>
+
+<div class="panel" id="romaneioPanel">
+<div class="romaneio-header">
+<h2>Romaneio de Entrega</h2>
+<div class="sub" id="romaneioSub">Selecione um caminhão e um dia para gerar o romaneio.</div>
+</div>
+<div class="romaneio-totais" id="romaneioTotais"></div>
+<div class="table-scroll">
+<table id="tblRomaneio">
+<thead>
+<tr>
+<th>Seq.</th><th>Pedido</th><th>Cliente</th><th>Nome</th><th>Cidade</th><th>UF</th>
+<th>Peso (kgs)</th><th>Vr Pedido</th><th>Status Entrega</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</div>
+
+</main>
+
+<div class="overlay" id="editOverlay">
+<div class="modal">
+<h3>Atribuir Entrega</h3>
+<div class="modal-sub">As alterações são gravadas direto na planilha do Google Sheets.</div>
+<div class="field-grid" id="editFormReadonly"></div>
+<form id="editForm" class="field-grid" style="margin-top:16px;"></form>
+<div class="modal-actions">
+<button type="button" class="btn" onclick="closeEditModal()">Cancelar</button>
+<button type="button" class="btn btn-primary" id="saveBtn" onclick="submitEdit()">Salvar</button>
+</div>
+</div>
+</div>
+
+<div id="toastBox"></div>
+
+<script>
+// =====================================================================
+// CONFIG
+// =====================================================================
+const SHEET_ID = '1QPx8neh-ZnkTYJGhxsfb-YSIzQgp7htRA6KMfZCYvDI';
+const CLIENT_ID = '113586090122-onrmcr7i4gp4nltsuj3ic7hb24vcg8ih.apps.googleusercontent.com';
+const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
+
+const TAB_PEDIDOS = 'Pedidos';
+const GID_PEDIDOS = '0';
+const TAB_CAMINHOES = 'Caminhoes';
+const GID_CAMINHOES = '1748252343';
+
+const DIAS_SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
+const STATUS_ENTREGA_OPTIONS = ['Não Planejado', 'Planejado', 'Em Rota', 'Entregue', 'Não Entregue'];
+
+// Colunas da aba Pedidos, na ordem EXATA da planilha (A -> O).
+const FIELDS_ALL = [
+  'Pedido', 'Cliente', 'Nome', 'Cidade', 'UF', 'Regiao', 'Peso (kgs)', 'Vr Pedido',
+  'Tipo Entrega', 'Prev Saida', 'Situacao Producao', 'Caminhao', 'Dia Semana', 'Sequencia', 'Status Entrega',
+];
+// Campos editáveis via modal (os demais são só leitura, exibidos como contexto).
+const EDITABLE_FIELDS = ['Caminhao', 'Dia Semana', 'Sequencia', 'Status Entrega'];
+const READONLY_FIELDS = FIELDS_ALL.filter(f => !EDITABLE_FIELDS.includes(f));
+
+function columnLetter(field){
+  const idx = FIELDS_ALL.indexOf(field);
+  return idx < 0 ? '' : String.fromCharCode(65 + idx);
+}
+
+// =====================================================================
+// Estado
+// =====================================================================
+let accessToken = null;
+let tokenClient = null;
+let ALL_ROWS = [];
+let CAMINHOES_LIST = [];
+let editingRow = null;
+
+// =====================================================================
+// Formatação
+// =====================================================================
+const num = v => {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const n = Number(String(v).replace(/\./g, '').replace(',', '.'));
+  return Number.isNaN(n) ? Number(v) || null : n;
+};
+const fmtNum = (n, d=0) => n == null ? '—' : n.toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
+
+// =====================================================================
+// CSV
+// =====================================================================
+function csvUrl(gid){
+  return `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`;
+}
+
+function parseCSV(text){
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i], next = text[i+1];
+    if (inQuotes){
+      if (c === '"' && next === '"'){ field += '"'; i++; }
+      else if (c === '"'){ inQuotes = false; }
+      else { field += c; }
+    } else {
+      if (c === '"'){ inQuotes = true; }
+      else if (c === ','){ row.push(field); field = ''; }
+      else if (c === '\n'){ row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c === '\r'){ /* skip */ }
+      else { field += c; }
+    }
+  }
+  if (field.length || row.length){ row.push(field); rows.push(row); }
+  if (!rows.length) return {headers: [], data: []};
+  const headers = rows[0];
+  const data = rows.slice(1).map((r, idx) => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h.trim()] = r[i] !== undefined ? r[i].trim() : '');
+    obj._row = idx + 2;
+    return obj;
+  }).filter(o => headers.some(h => o[h.trim()] !== ''));
+  return {headers: headers.map(h => h.trim()), data};
+}
+
+// =====================================================================
+// Sheets API
+// =====================================================================
+async function updateRow(tabName, rowNum, values){
+  const lastCol = String.fromCharCode('A'.charCodeAt(0) + values.length - 1);
+  await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(tabName)}!A${rowNum}:${lastCol}${rowNum}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [values] }),
+    }
+  );
+}
+
+// =====================================================================
+// UI: badges, KPIs, toasts
+// =====================================================================
+function statusBadgeClass(v){
+  if (v === 'Entregue') return 'ok';
+  if (v === 'Em Rota') return 'pending';
+  if (v === 'Não Entregue') return 'warn';
+  if (v === 'Planejado') return 'pending';
+  return 'default';
+}
+function badge(value, cls){
+  return `<span class="badge ${cls || 'default'}">${value || '—'}</span>`;
+}
+function kpiCard(label, value, cls){
+  return `<div class="kpi"><div class="label">${label}</div><div class="value ${cls||''}">${value}</div></div>`;
+}
+function showToast(msg, ok){
+  const box = document.getElementById('toastBox');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// =====================================================================
+// Navegação entre views (Planejamento / Romaneio)
+// =====================================================================
+function switchView(id){
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.view === id));
+  if (id === 'viewRomaneio') renderRomaneio();
+}
+
+// =====================================================================
+// Filtros + Render — Planejamento
+// =====================================================================
+function populateFilterOptions(){
+  const sel = (id, values, keepFirst) => {
+    const el = document.getElementById(id);
+    const current = el.value;
+    const opts = [keepFirst].concat(values.map(v => `<option value="${v}">${v}</option>`));
+    el.innerHTML = opts.join('');
+    if (values.includes(current)) el.value = current;
+  };
+  sel('fCaminhao', CAMINHOES_LIST, '<option value="">Caminhão: todos</option>');
+  sel('fDiaSemana', DIAS_SEMANA, '<option value="">Dia da Semana: todos</option>');
+  sel('fStatusEntrega', STATUS_ENTREGA_OPTIONS, '<option value="">Status Entrega: todos</option>');
+  sel('rCaminhao', CAMINHOES_LIST, '<option value="">Selecione o caminhão…</option>');
+  sel('rDiaSemana', DIAS_SEMANA, '<option value="">Selecione o dia…</option>');
+}
+
+function applyFiltersPlanejamento(rows){
+  const caminhao = document.getElementById('fCaminhao').value;
+  const dia = document.getElementById('fDiaSemana').value;
+  const status = document.getElementById('fStatusEntrega').value;
+  const semCaminhao = document.getElementById('fSemCaminhao').value;
+  return rows.filter(r =>
+    (!caminhao || r['Caminhao'] === caminhao) &&
+    (!dia || r['Dia Semana'] === dia) &&
+    (!status || r['Status Entrega'] === status) &&
+    (!semCaminhao || !r['Caminhao'])
+  );
+}
+
+function renderKPIs(){
+  const total = ALL_ROWS.length;
+  const semCaminhao = ALL_ROWS.filter(r => !r['Caminhao']).length;
+  const planejados = total - semCaminhao;
+  const caminhoesEmUso = new Set(ALL_ROWS.map(r => r['Caminhao']).filter(Boolean)).size;
+  document.getElementById('kpis').innerHTML = [
+    kpiCard('Total de Pedidos', total),
+    kpiCard('Sem Caminhão', semCaminhao, semCaminhao > 0 ? 'warn' : 'pos'),
+    kpiCard('Planejados', planejados, 'pos'),
+    kpiCard('Caminhões em Uso', caminhoesEmUso),
+  ].join('');
+}
+
+function renderPlanejamento(){
+  renderKPIs();
+  const filtered = applyFiltersPlanejamento(ALL_ROWS);
+  const tbody = document.querySelector('#tblPedidos tbody');
+  if (!filtered.length){
+    tbody.innerHTML = '<tr><td class="empty" colspan="14">Nenhum pedido encontrado.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(r => `
+    <tr class="${!r['Caminhao'] ? 'sem-caminhao' : ''}" onclick="openEditModal(${r._row})">
+      <td>${r['Pedido'] || '—'}</td>
+      <td>${r['Cliente'] || '—'}</td>
+      <td class="wrap">${r['Nome'] || '—'}</td>
+      <td>${r['Cidade'] || '—'}</td>
+      <td>${r['UF'] || '—'}</td>
+      <td class="wrap">${r['Regiao'] || '—'}</td>
+      <td>${r['Peso (kgs)'] || '—'}</td>
+      <td>${r['Vr Pedido'] || '—'}</td>
+      <td>${r['Prev Saida'] || '—'}</td>
+      <td>${r['Situacao Producao'] || '—'}</td>
+      <td>${r['Caminhao'] || '—'}</td>
+      <td>${r['Dia Semana'] || '—'}</td>
+      <td>${r['Sequencia'] || '—'}</td>
+      <td>${badge(r['Status Entrega'], statusBadgeClass(r['Status Entrega']))}</td>
+    </tr>
+  `).join('');
+}
+
+// =====================================================================
+// Romaneio
+// =====================================================================
+function renderRomaneio(){
+  const caminhao = document.getElementById('rCaminhao').value;
+  const dia = document.getElementById('rDiaSemana').value;
+  const sub = document.getElementById('romaneioSub');
+  const totaisEl = document.getElementById('romaneioTotais');
+  const tbody = document.querySelector('#tblRomaneio tbody');
+
+  if (!caminhao || !dia){
+    sub.textContent = 'Selecione um caminhão e um dia para gerar o romaneio.';
+    totaisEl.innerHTML = '';
+    tbody.innerHTML = '<tr><td class="empty" colspan="9">—</td></tr>';
+    return;
+  }
+
+  const rows = ALL_ROWS
+    .filter(r => r['Caminhao'] === caminhao && r['Dia Semana'] === dia)
+    .sort((a, b) => (num(a['Sequencia']) ?? 999) - (num(b['Sequencia']) ?? 999));
+
+  sub.textContent = `Caminhão: ${caminhao} — ${dia}-feira`;
+
+  if (!rows.length){
+    totaisEl.innerHTML = '';
+    tbody.innerHTML = '<tr><td class="empty" colspan="9">Nenhum pedido atribuído a este caminhão/dia.</td></tr>';
+    return;
+  }
+
+  const totalPeso = rows.reduce((s, r) => s + (num(r['Peso (kgs)']) || 0), 0);
+  const totalValor = rows.reduce((s, r) => s + (num(r['Vr Pedido']) || 0), 0);
+  totaisEl.innerHTML = `
+    <div><strong>${rows.length}</strong> entrega(s)</div>
+    <div>Peso total: <strong>${fmtNum(totalPeso, 0)} kg</strong></div>
+    <div>Valor total: <strong>R$ ${fmtNum(totalValor, 2)}</strong></div>
+  `;
+
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r['Sequencia'] || '—'}</td>
+      <td>${r['Pedido'] || '—'}</td>
+      <td>${r['Cliente'] || '—'}</td>
+      <td class="wrap">${r['Nome'] || '—'}</td>
+      <td>${r['Cidade'] || '—'}</td>
+      <td>${r['UF'] || '—'}</td>
+      <td>${r['Peso (kgs)'] || '—'}</td>
+      <td>${r['Vr Pedido'] || '—'}</td>
+      <td>${badge(r['Status Entrega'], statusBadgeClass(r['Status Entrega']))}</td>
+    </tr>
+  `).join('');
+}
+
+// =====================================================================
+// Modal de edição (atribuir Caminhão / Dia / Sequência / Status)
+// =====================================================================
+function openEditModal(rowNum){
+  if (!accessToken){
+    showToast('Entre no modo edição para atribuir entregas.', false);
+    return;
+  }
+  const row = ALL_ROWS.find(r => r._row === rowNum);
+  if (!row) return;
+  editingRow = row;
+
+  document.getElementById('editFormReadonly').innerHTML = READONLY_FIELDS.map(f => `
+    <div class="field-row">
+      <label>${f}</label>
+      <div class="readonly-val">${row[f] || '—'}</div>
+    </div>
+  `).join('');
+
+  const form = document.getElementById('editForm');
+  form.innerHTML = `
+    <div class="field-row">
+      <label>Caminhão</label>
+      <select name="Caminhao">
+        <option value="">— sem caminhão —</option>
+        ${CAMINHOES_LIST.map(c => `<option value="${c}" ${row['Caminhao'] === c ? 'selected' : ''}>${c}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field-row">
+      <label>Dia da Semana</label>
+      <select name="Dia Semana">
+        <option value="">— sem dia —</option>
+        ${DIAS_SEMANA.map(d => `<option value="${d}" ${row['Dia Semana'] === d ? 'selected' : ''}>${d}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field-row">
+      <label>Sequência</label>
+      <input type="number" name="Sequencia" value="${row['Sequencia'] || ''}" min="1">
+    </div>
+    <div class="field-row">
+      <label>Status Entrega</label>
+      <select name="Status Entrega">
+        ${STATUS_ENTREGA_OPTIONS.map(s => `<option value="${s}" ${row['Status Entrega'] === s ? 'selected' : ''}>${s}</option>`).join('')}
+      </select>
+    </div>
+  `;
+  document.getElementById('editOverlay').classList.add('open');
+}
+function closeEditModal(){
+  document.getElementById('editOverlay').classList.remove('open');
+  editingRow = null;
+}
+
+async function submitEdit(){
+  if (!editingRow) return;
+  const form = document.getElementById('editForm');
+  const fd = new FormData(form);
+  const updated = { ...editingRow };
+  EDITABLE_FIELDS.forEach(f => { updated[f] = (fd.get(f) || '').trim(); });
+
+  const values = FIELDS_ALL.map(f => updated[f] ?? '');
+  try {
+    await updateRow(TAB_PEDIDOS, editingRow._row, values);
+    showToast('Pedido atualizado.', true);
+    closeEditModal();
+    await refresh();
+  } catch (e) {
+    showToast('Erro ao salvar: ' + e.message, false);
+  }
+}
+
+// =====================================================================
+// Autenticação
+// =====================================================================
+function setEditingUI(on){
+  const badgeEl = document.getElementById('modeBadge');
+  const btn = document.getElementById('authBtn');
+  const manageBtn = document.getElementById('manageAccessBtn');
+  if (on){
+    badgeEl.textContent = 'MODO EDIÇÃO';
+    badgeEl.className = 'badge-edit';
+    btn.textContent = 'Sair do modo edição';
+    manageBtn.style.display = 'inline-block';
+  } else {
+    badgeEl.textContent = 'SOMENTE LEITURA';
+    badgeEl.className = 'badge-readonly';
+    btn.textContent = 'Entrar para editar';
+    manageBtn.style.display = 'none';
+  }
+}
+
+function initGis(){
+  if (typeof google === 'undefined' || !google.accounts) {
+    setTimeout(initGis, 300);
+    return;
+  }
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPES,
+    callback: (resp) => {
+      if (resp.error){
+        showToast('Não foi possível entrar: ' + resp.error, false);
+        return;
+      }
+      accessToken = resp.access_token;
+      setEditingUI(true);
+      showToast('Modo edição ativado.', true);
+    },
+  });
+}
+
+function handleAuthClick(){
+  if (accessToken){
+    google.accounts.oauth2.revoke(accessToken, () => {});
+    accessToken = null;
+    setEditingUI(false);
+    showToast('Modo edição desativado.', true);
+    return;
+  }
+  tokenClient.requestAccessToken();
+}
+
+// =====================================================================
+// Carregamento inicial + refresh periódico
+// =====================================================================
+async function refresh(){
+  try {
+    const [pedidosRes, caminhoesRes] = await Promise.all([
+      fetch(csvUrl(GID_PEDIDOS), {cache:'no-store'}),
+      fetch(csvUrl(GID_CAMINHOES), {cache:'no-store'}),
+    ]);
+    if (!pedidosRes.ok) throw new Error('Falha ao buscar dados da planilha');
+    ALL_ROWS = parseCSV(await pedidosRes.text()).data.filter(r => r['Pedido']);
+
+    if (caminhoesRes.ok){
+      const parsed = parseCSV(await caminhoesRes.text());
+      const col = parsed.headers[0];
+      CAMINHOES_LIST = [...new Set(parsed.data.map(r => r[col]).filter(Boolean))];
+    }
+
+    document.getElementById('sourceLabel').textContent =
+      `${ALL_ROWS.length} pedidos · atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
+    document.getElementById('statusDot').className = 'dot';
+    document.getElementById('statusText').textContent = 'conectado';
+
+    populateFilterOptions();
+    renderPlanejamento();
+    if (document.getElementById('viewRomaneio').classList.contains('active')) renderRomaneio();
+  } catch (e) {
+    document.getElementById('statusDot').className = 'dot err';
+    document.getElementById('statusText').textContent = 'erro ao conectar';
+    console.error(e);
+  }
+}
+
+initGis();
+refresh();
+setInterval(refresh, 60000);
+</script>
+
+</body>
+</html>
