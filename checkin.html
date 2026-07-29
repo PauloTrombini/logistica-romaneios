@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Check-in de Entrega — Motorista</title>
+<style>
+:root{
+  --bg:#0b0e17; --panel:#111726; --panel2:#171f33; --border:#232b42;
+  --txt:#e8ecf5; --txt2:#8f9ac0; --accent:#4f8cff; --green:#2fd08a;
+  --amber:#f5b942; --red:#f5615c;
+}
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+html, body{ max-width:100%; overflow-x:hidden; }
+
+header{ padding:18px 16px; border-bottom:1px solid var(--border); text-align:center; }
+header h1{ margin:0; font-size:18px; }
+header .sub{ color:var(--txt2); font-size:12px; margin-top:4px; }
+
+main{ padding:16px; max-width:520px; margin:0 auto 60px; }
+
+.panel{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
+.panel h2{ margin:0 0 12px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--txt2); }
+
+label{ display:block; font-size:12px; color:var(--txt2); text-transform:uppercase; letter-spacing:.03em; margin-bottom:6px; }
+select, input{
+  width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--txt);
+  border-radius:8px; padding:12px 10px; font-size:15px; font-family:inherit; margin-bottom:12px;
+}
+
+.pedido-card{
+  background:var(--panel2); border:1px solid var(--border); border-radius:10px;
+  padding:14px; margin-bottom:12px;
+}
+.pedido-card .row1{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+.pedido-card .pedido-num{ font-weight:700; font-size:15px; }
+.pedido-card .seq{ color:var(--txt2); font-size:12px; }
+.pedido-card .nome{ font-size:14px; margin-bottom:4px; }
+.pedido-card .cidade{ color:var(--txt2); font-size:13px; margin-bottom:10px; }
+
+.btn{
+  background:var(--accent); border:none; color:#fff; border-radius:8px;
+  padding:12px 16px; font-size:14px; font-weight:700; cursor:pointer; width:100%;
+}
+.btn:disabled{ background:var(--panel2); color:var(--txt2); }
+.btn.ok{ background:var(--green); }
+.btn.warn{ background:var(--amber); color:#20260b; }
+
+.result{ margin-top:10px; padding:10px 12px; border-radius:8px; font-size:13px; }
+.result.ok{ background:rgba(47,208,138,.15); color:var(--green); }
+.result.warn{ background:rgba(245,185,66,.15); color:var(--amber); }
+.result.err{ background:rgba(245,97,92,.15); color:var(--red); }
+
+.empty{ text-align:center; color:var(--txt2); padding:30px 10px; font-size:14px; }
+#toastBox{ position:fixed; bottom:20px; left:16px; right:16px; display:flex; flex-direction:column; gap:8px; z-index:60; }
+.toast{
+  background:var(--panel2); border:1px solid var(--border); border-left:4px solid var(--accent);
+  color:var(--txt); padding:11px 16px; border-radius:8px; font-size:13px;
+}
+.toast.ok{ border-left-color:var(--green); }
+.toast.err{ border-left-color:var(--red); }
+</style>
+</head>
+<body>
+
+<header>
+<h1>Check-in de Entrega</h1>
+<div class="sub" id="statusLabel">carregando…</div>
+</header>
+
+<main>
+<div class="panel">
+<h2>Meus Dados</h2>
+<label>Nome do Motorista</label>
+<input type="text" id="fMotorista" placeholder="Seu nome">
+<label>Caminhão</label>
+<select id="fCaminhao"><option value="">Selecione…</option></select>
+<label>Dia da Semana</label>
+<select id="fDiaSemana"><option value="">Selecione…</option></select>
+</div>
+
+<div class="panel">
+<h2>Minhas Entregas</h2>
+<div id="pedidosList"><div class="empty">Selecione o caminhão e o dia acima.</div></div>
+</div>
+</main>
+
+<div id="toastBox"></div>
+
+<script>
+// =====================================================================
+// CONFIG
+// =====================================================================
+const SHEET_ID = '1QPx8neh-ZnkTYJGhxsfb-YSIzQgp7htRA6KMfZCYvDI';
+const GID_PEDIDOS = '0';
+const GID_CAMINHOES = '1748252343';
+
+// Cole aqui a URL do Web App do Apps Script (termina em /exec), depois de
+// implantar o arquivo apps_script_checkin.gs na planilha. Enquanto estiver
+// vazio, o check-in salva só localmente (não grava na aba Checkins).
+const CHECKIN_API_URL = '';
+
+const DIAS_SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
+// getDay(): 0=domingo...6=sábado. Mapeia 1..5 (seg..sex) para o índice do array acima.
+const HOJE_DIA_SEMANA = (() => {
+  const d = new Date().getDay();
+  return (d >= 1 && d <= 5) ? DIAS_SEMANA[d - 1] : '';
+})();
+
+// =====================================================================
+// Estado
+// =====================================================================
+let PEDIDOS = [];
+let CAMINHOES_LIST = [];
+const checkedIn = new Set(); // pedidos já com check-in feito nesta sessão do navegador
+
+// =====================================================================
+// CSV
+// =====================================================================
+function csvUrl(gid){
+  return `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`;
+}
+function parseCSV(text){
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i], next = text[i+1];
+    if (inQuotes){
+      if (c === '"' && next === '"'){ field += '"'; i++; }
+      else if (c === '"'){ inQuotes = false; }
+      else { field += c; }
+    } else {
+      if (c === '"'){ inQuotes = true; }
+      else if (c === ','){ row.push(field); field = ''; }
+      else if (c === '\n'){ row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c === '\r'){ /* skip */ }
+      else { field += c; }
+    }
+  }
+  if (field.length || row.length){ row.push(field); rows.push(row); }
+  if (!rows.length) return {headers: [], data: []};
+  const headers = rows[0];
+  const data = rows.slice(1).map(r => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h.trim()] = r[i] !== undefined ? r[i].trim() : '');
+    return obj;
+  }).filter(o => headers.some(h => o[h.trim()] !== ''));
+  return {headers: headers.map(h => h.trim()), data};
+}
+
+// =====================================================================
+// Toast
+// =====================================================================
+function showToast(msg, ok){
+  const box = document.getElementById('toastBox');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// =====================================================================
+// Filtros + Persistência local (nome do motorista / último caminhão)
+// =====================================================================
+function saveLocalPrefs(){
+  localStorage.setItem('checkin_motorista', document.getElementById('fMotorista').value);
+  localStorage.setItem('checkin_caminhao', document.getElementById('fCaminhao').value);
+}
+function loadLocalPrefs(){
+  const motorista = localStorage.getItem('checkin_motorista');
+  const caminhao = localStorage.getItem('checkin_caminhao');
+  if (motorista) document.getElementById('fMotorista').value = motorista;
+  if (caminhao) document.getElementById('fCaminhao').value = caminhao;
+}
+
+function populateFilterOptions(){
+  const selCaminhao = document.getElementById('fCaminhao');
+  const current = selCaminhao.value;
+  selCaminhao.innerHTML = '<option value="">Selecione…</option>' +
+    CAMINHOES_LIST.map(c => `<option value="${c}">${c}</option>`).join('');
+  if (CAMINHOES_LIST.includes(current)) selCaminhao.value = current;
+
+  const selDia = document.getElementById('fDiaSemana');
+  const currentDia = selDia.value || HOJE_DIA_SEMANA;
+  selDia.innerHTML = '<option value="">Selecione…</option>' +
+    DIAS_SEMANA.map(d => `<option value="${d}">${d}</option>`).join('');
+  if (DIAS_SEMANA.includes(currentDia)) selDia.value = currentDia;
+}
+
+function renderPedidos(){
+  const caminhao = document.getElementById('fCaminhao').value;
+  const dia = document.getElementById('fDiaSemana').value;
+  const list = document.getElementById('pedidosList');
+
+  if (!caminhao || !dia){
+    list.innerHTML = '<div class="empty">Selecione o caminhão e o dia acima.</div>';
+    return;
+  }
+
+  const rows = PEDIDOS
+    .filter(r => r['Caminhao'] === caminhao && r['Dia Semana'] === dia)
+    .sort((a, b) => (Number(a['Sequencia']) || 999) - (Number(b['Sequencia']) || 999));
+
+  if (!rows.length){
+    list.innerHTML = '<div class="empty">Nenhuma entrega atribuída para este caminhão/dia.</div>';
+    return;
+  }
+
+  list.innerHTML = rows.map((r, idx) => {
+    const key = r['Pedido'];
+    const done = checkedIn.has(key);
+    return `
+      <div class="pedido-card" id="card-${cssSafe(key)}">
+        <div class="row1">
+          <span class="pedido-num">Pedido ${r['Pedido']}</span>
+          <span class="seq">Seq. ${r['Sequencia'] || (idx+1)}</span>
+        </div>
+        <div class="nome">${r['Nome'] || '—'}</div>
+        <div class="cidade">${r['Cidade'] || ''}${r['UF'] ? ' - ' + r['UF'] : ''}</div>
+        <button class="btn ${done ? 'ok' : ''}" ${done ? 'disabled' : ''} onclick="fazerCheckin('${key}')">
+          ${done ? '✓ Check-in feito' : '📍 Fazer Check-in'}
+        </button>
+        <div id="result-${cssSafe(key)}"></div>
+      </div>
+    `;
+  }).join('');
+}
+function cssSafe(s){ return String(s).replace(/[^a-zA-Z0-9]/g, '_'); }
+
+// =====================================================================
+// Check-in (geolocalização + envio)
+// =====================================================================
+function fazerCheckin(pedido){
+  const motorista = document.getElementById('fMotorista').value.trim();
+  const caminhao = document.getElementById('fCaminhao').value;
+  if (!motorista){
+    showToast('Preencha seu nome antes de fazer o check-in.', false);
+    return;
+  }
+  saveLocalPrefs();
+
+  const resultEl = document.getElementById(`result-${cssSafe(pedido)}`);
+  resultEl.innerHTML = '<div class="result">Obtendo localização…</div>';
+
+  if (!navigator.geolocation){
+    resultEl.innerHTML = '<div class="result err">Geolocalização não suportada neste dispositivo.</div>';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+
+    if (!CHECKIN_API_URL){
+      // Sem API configurada ainda: marca localmente só para teste visual.
+      checkedIn.add(pedido);
+      resultEl.innerHTML = `<div class="result warn">Localização capturada (${lat.toFixed(5)}, ${lng.toFixed(5)}), mas o envio para a planilha ainda não está configurado.</div>`;
+      renderPedidos();
+      return;
+    }
+
+    try {
+      const resp = await fetch(CHECKIN_API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ pedido, caminhao, motorista, lat, lng }),
+      });
+      const data = await resp.json();
+      if (!data.ok){
+        resultEl.innerHTML = `<div class="result err">Erro ao salvar: ${data.error || 'desconhecido'}</div>`;
+        return;
+      }
+      checkedIn.add(pedido);
+      if (data.distancia != null){
+        const longe = data.distancia > 500;
+        resultEl.innerHTML = `<div class="result ${longe ? 'warn' : 'ok'}">Check-in salvo. Distância do endereço cadastrado: ${data.distancia} m${longe ? ' — bem distante, confira o local.' : '.'}</div>`;
+      } else {
+        resultEl.innerHTML = `<div class="result ok">Check-in salvo (endereço do pedido ainda não cadastrado para conferência de distância).</div>`;
+      }
+      renderPedidos();
+    } catch (err) {
+      resultEl.innerHTML = `<div class="result err">Falha ao enviar: ${err.message}</div>`;
+    }
+  }, (err) => {
+    resultEl.innerHTML = `<div class="result err">Não foi possível obter sua localização: ${err.message}. Verifique se a permissão de localização está ativada.</div>`;
+  }, { enableHighAccuracy: true, timeout: 15000 });
+}
+
+// =====================================================================
+// Carregamento
+// =====================================================================
+async function refresh(){
+  try {
+    const [pedidosRes, caminhoesRes] = await Promise.all([
+      fetch(csvUrl(GID_PEDIDOS), {cache:'no-store'}),
+      fetch(csvUrl(GID_CAMINHOES), {cache:'no-store'}),
+    ]);
+    if (!pedidosRes.ok) throw new Error('Falha ao buscar pedidos');
+    PEDIDOS = parseCSV(await pedidosRes.text()).data.filter(r => r['Pedido']);
+
+    if (caminhoesRes.ok){
+      const parsed = parseCSV(await caminhoesRes.text());
+      const col = parsed.headers[0];
+      CAMINHOES_LIST = [...new Set(parsed.data.map(r => r[col]).filter(Boolean))];
+    }
+
+    document.getElementById('statusLabel').textContent = `${PEDIDOS.length} pedidos carregados`;
+    populateFilterOptions();
+    loadLocalPrefs();
+    renderPedidos();
+  } catch (e) {
+    document.getElementById('statusLabel').textContent = 'erro ao conectar';
+    console.error(e);
+  }
+}
+
+document.getElementById('fCaminhao').addEventListener('change', () => { saveLocalPrefs(); renderPedidos(); });
+document.getElementById('fDiaSemana').addEventListener('change', renderPedidos);
+document.getElementById('fMotorista').addEventListener('change', saveLocalPrefs);
+
+refresh();
+</script>
+
+</body>
+</html>
