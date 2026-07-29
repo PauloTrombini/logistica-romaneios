@@ -151,6 +151,7 @@ tr.sem-caminhao:hover td{ background:rgba(245,97,92,.18); }
 <nav class="tabs no-print">
 <button class="tab-btn active" data-view="viewPlanejamento" onclick="switchView('viewPlanejamento')">Planejamento</button>
 <button class="tab-btn" data-view="viewRomaneio" onclick="switchView('viewRomaneio')">Romaneio</button>
+<button class="tab-btn" data-view="viewAcompanhamento" onclick="switchView('viewAcompanhamento')">Acompanhamento</button>
 </nav>
 
 <main>
@@ -218,6 +219,47 @@ tr.sem-caminhao:hover td{ background:rgba(245,97,92,.18); }
 </div>
 </div>
 
+<div class="view" id="viewAcompanhamento">
+<div class="kpis" id="kpisCheckins"></div>
+
+<div class="panel no-print">
+<h2>Filtros</h2>
+<div class="filters">
+<select id="cCaminhao" onchange="renderAcompanhamento()"><option value="">Caminhão: todos</option></select>
+<span class="filter-label">Data</span>
+<input type="date" id="cData" onchange="renderAcompanhamento()">
+</div>
+</div>
+
+<div class="panel">
+<h2>Última posição conhecida por caminhão</h2>
+<div class="table-scroll">
+<table id="tblUltimaPosicao">
+<thead>
+<tr>
+<th>Caminhão</th><th>Motorista</th><th>Último Pedido</th><th>Data/Hora</th><th>Localização</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+
+<div class="panel">
+<h2>Histórico de Check-ins</h2>
+<div class="table-scroll">
+<table id="tblCheckins">
+<thead>
+<tr>
+<th>Data/Hora</th><th>Caminhão</th><th>Motorista</th><th>Pedido</th><th>Cliente/Nome</th><th>Cidade</th><th>Distância (m)</th><th>Localização</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</div>
+
 </main>
 
 <div class="overlay" id="editOverlay">
@@ -247,6 +289,8 @@ const TAB_PEDIDOS = 'Pedidos';
 const GID_PEDIDOS = '0';
 const TAB_CAMINHOES = 'Caminhoes';
 const GID_CAMINHOES = '1748252343';
+const TAB_CHECKINS = 'Checkins';
+const GID_CHECKINS = '682535232';
 
 const DIAS_SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
 const STATUS_ENTREGA_OPTIONS = ['Não Planejado', 'Planejado', 'Em Rota', 'Entregue', 'Não Entregue'];
@@ -272,6 +316,7 @@ let accessToken = null;
 let tokenClient = null;
 let ALL_ROWS = [];
 let CAMINHOES_LIST = [];
+let CHECKINS_ROWS = [];
 let editingRow = null;
 
 // =====================================================================
@@ -283,6 +328,40 @@ const num = v => {
   return Number.isNaN(n) ? Number(v) || null : n;
 };
 const fmtNum = (n, d=0) => n == null ? '—' : n.toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
+
+// 'Data Hora' da aba Checkins é gravada via `new Date()` no Apps Script — o
+// CSV normalmente exporta como texto "DD/MM/AAAA HH:MM:SS", mas se a célula
+// acabar formatada como Data/Hora "de verdade" pelo Sheets, pode virar um
+// número de série (mesma situação já vista na "Data de Conclusão" do Diário
+// de Bordo). Esta função aceita os dois formatos.
+function parseDataHora(v){
+  if (!v) return null;
+  const s = String(v).trim();
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]||0), Number(m[5]||0), Number(m[6]||0));
+  }
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    const utcDays = Math.floor(serial) - 25569;
+    const fraction = serial - Math.floor(serial);
+    return new Date(utcDays * 86400000 + Math.round(fraction * 86400000));
+  }
+  return null;
+}
+function fmtDataHora(v){
+  const d = parseDataHora(v);
+  if (!d) return '—';
+  const dd = String(d.getDate()).padStart(2,'0');
+  const mm = String(d.getMonth()+1).padStart(2,'0');
+  const hh = String(d.getHours()).padStart(2,'0');
+  const mi = String(d.getMinutes()).padStart(2,'0');
+  return `${dd}/${mm}/${d.getFullYear()} ${hh}:${mi}`;
+}
+function mapsLink(lat, lng){
+  if (!lat || !lng) return '—';
+  return `<a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener">Ver no mapa</a>`;
+}
 
 // =====================================================================
 // CSV
@@ -368,6 +447,7 @@ function switchView(id){
   document.getElementById(id).classList.add('active');
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.view === id));
   if (id === 'viewRomaneio') renderRomaneio();
+  if (id === 'viewAcompanhamento') renderAcompanhamento();
 }
 
 // =====================================================================
@@ -386,6 +466,7 @@ function populateFilterOptions(){
   sel('fStatusEntrega', STATUS_ENTREGA_OPTIONS, '<option value="">Status Entrega: todos</option>');
   sel('rCaminhao', CAMINHOES_LIST, '<option value="">Selecione o caminhão…</option>');
   sel('rDiaSemana', DIAS_SEMANA, '<option value="">Selecione o dia…</option>');
+  sel('cCaminhao', CAMINHOES_LIST, '<option value="">Caminhão: todos</option>');
 }
 
 function applyFiltersPlanejamento(rows){
@@ -490,6 +571,92 @@ function renderRomaneio(){
       <td>${r['Peso (kgs)'] || '—'}</td>
       <td>${r['Vr Pedido'] || '—'}</td>
       <td>${badge(r['Status Entrega'], statusBadgeClass(r['Status Entrega']))}</td>
+    </tr>
+  `).join('');
+}
+
+// =====================================================================
+// Acompanhamento — histórico de check-ins e última posição por caminhão
+// =====================================================================
+function checkinsEnriquecidos(){
+  // Junta cada check-in com os dados do pedido (Cliente/Nome/Cidade), quando
+  // o pedido ainda existe na aba Pedidos — usado tanto na tabela de
+  // histórico quanto na "última posição por caminhão".
+  return CHECKINS_ROWS.map(c => {
+    const pedido = ALL_ROWS.find(p => p['Pedido'] === c['Pedido']);
+    return {
+      ...c,
+      _dataHora: parseDataHora(c['Data Hora']),
+      Cliente: pedido ? pedido['Cliente'] : '',
+      Nome: pedido ? pedido['Nome'] : '',
+      Cidade: pedido ? pedido['Cidade'] : '',
+    };
+  }).sort((a, b) => (b._dataHora?.getTime() || 0) - (a._dataHora?.getTime() || 0));
+}
+
+function renderAcompanhamento(){
+  const caminhao = document.getElementById('cCaminhao').value;
+  const dataFiltro = document.getElementById('cData').value; // YYYY-MM-DD ou ''
+  const enriched = checkinsEnriquecidos();
+
+  const filtered = enriched.filter(c => {
+    if (caminhao && c['Caminhao'] !== caminhao) return false;
+    if (dataFiltro && c._dataHora) {
+      const iso = `${c._dataHora.getFullYear()}-${String(c._dataHora.getMonth()+1).padStart(2,'0')}-${String(c._dataHora.getDate()).padStart(2,'0')}`;
+      if (iso !== dataFiltro) return false;
+    }
+    return true;
+  });
+
+  // KPIs: total de check-ins, check-ins de hoje, caminhões ativos hoje.
+  const hoje = new Date();
+  const isHoje = d => d && d.getFullYear() === hoje.getFullYear() && d.getMonth() === hoje.getMonth() && d.getDate() === hoje.getDate();
+  const checkinsHoje = enriched.filter(c => isHoje(c._dataHora));
+  const caminhoesAtivosHoje = new Set(checkinsHoje.map(c => c['Caminhao']).filter(Boolean)).size;
+  document.getElementById('kpisCheckins').innerHTML = [
+    kpiCard('Total de Check-ins', enriched.length),
+    kpiCard('Check-ins Hoje', checkinsHoje.length, 'pos'),
+    kpiCard('Caminhões Ativos Hoje', caminhoesAtivosHoje),
+  ].join('');
+
+  // Última posição por caminhão: o check-in mais recente de cada caminhão
+  // (dentre todos, não só os filtrados) — é o que responde "onde estão".
+  const ultimaPorCaminhao = new Map();
+  enriched.forEach(c => {
+    if (!c['Caminhao']) return;
+    if (!ultimaPorCaminhao.has(c['Caminhao'])) ultimaPorCaminhao.set(c['Caminhao'], c);
+  });
+  const tbodyPos = document.querySelector('#tblUltimaPosicao tbody');
+  if (!ultimaPorCaminhao.size){
+    tbodyPos.innerHTML = '<tr><td class="empty" colspan="5">Nenhum check-in registrado ainda.</td></tr>';
+  } else {
+    tbodyPos.innerHTML = Array.from(ultimaPorCaminhao.values()).map(c => `
+      <tr>
+        <td>${c['Caminhao'] || '—'}</td>
+        <td>${c['Motorista'] || '—'}</td>
+        <td>${c['Pedido'] || '—'} ${c.Nome ? '— ' + c.Nome : ''}</td>
+        <td>${fmtDataHora(c['Data Hora'])}</td>
+        <td>${mapsLink(c['Latitude'], c['Longitude'])}</td>
+      </tr>
+    `).join('');
+  }
+
+  // Histórico completo (respeita os filtros de Caminhão/Data).
+  const tbodyHist = document.querySelector('#tblCheckins tbody');
+  if (!filtered.length){
+    tbodyHist.innerHTML = '<tr><td class="empty" colspan="8">Nenhum check-in encontrado.</td></tr>';
+    return;
+  }
+  tbodyHist.innerHTML = filtered.map(c => `
+    <tr>
+      <td>${fmtDataHora(c['Data Hora'])}</td>
+      <td>${c['Caminhao'] || '—'}</td>
+      <td>${c['Motorista'] || '—'}</td>
+      <td>${c['Pedido'] || '—'}</td>
+      <td class="wrap">${c.Cliente ? c.Cliente + ' — ' : ''}${c.Nome || '—'}</td>
+      <td>${c.Cidade || '—'}</td>
+      <td>${c['Distancia (m)'] || '—'}</td>
+      <td>${mapsLink(c['Latitude'], c['Longitude'])}</td>
     </tr>
   `).join('');
 }
@@ -621,9 +788,10 @@ function handleAuthClick(){
 // =====================================================================
 async function refresh(){
   try {
-    const [pedidosRes, caminhoesRes] = await Promise.all([
+    const [pedidosRes, caminhoesRes, checkinsRes] = await Promise.all([
       fetch(csvUrl(GID_PEDIDOS), {cache:'no-store'}),
       fetch(csvUrl(GID_CAMINHOES), {cache:'no-store'}),
+      fetch(csvUrl(GID_CHECKINS), {cache:'no-store'}),
     ]);
     if (!pedidosRes.ok) throw new Error('Falha ao buscar dados da planilha');
     ALL_ROWS = parseCSV(await pedidosRes.text()).data.filter(r => r['Pedido']);
@@ -634,6 +802,10 @@ async function refresh(){
       CAMINHOES_LIST = [...new Set(parsed.data.map(r => r[col]).filter(Boolean))];
     }
 
+    if (checkinsRes.ok){
+      CHECKINS_ROWS = parseCSV(await checkinsRes.text()).data.filter(r => r['Pedido']);
+    }
+
     document.getElementById('sourceLabel').textContent =
       `${ALL_ROWS.length} pedidos · atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
     document.getElementById('statusDot').className = 'dot';
@@ -642,6 +814,7 @@ async function refresh(){
     populateFilterOptions();
     renderPlanejamento();
     if (document.getElementById('viewRomaneio').classList.contains('active')) renderRomaneio();
+    if (document.getElementById('viewAcompanhamento').classList.contains('active')) renderAcompanhamento();
   } catch (e) {
     document.getElementById('statusDot').className = 'dot err';
     document.getElementById('statusText').textContent = 'erro ao conectar';
